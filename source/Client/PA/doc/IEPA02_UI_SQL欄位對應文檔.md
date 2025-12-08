@@ -29,6 +29,9 @@
 | `iepa00h` | 員工基本資料 | `uid` | - |
 | `iepasfh` | 假別設定檔 | `uid` | 1 (Clustered: pa_typ) |
 | `iepameh` | 權限設定檔 | `uid` | 1 (Clustered: pa_no+pa_type) |
+| `iepaa5d1` | 年度設定檔 | `uid` | 3 (索引: pa_no+pa_datee, pa_dates, pa_datee) |
+| `iepabhh` | 人事異動年度檔 | `uid` | 1 (索引: pa_no+pa_ym) |
+| `iepa03d1` | 考勤統計檔 | `uid` | 4 (索引: pa_no+pa_ym, pa_date, pa_rest, pa_sure) |
 
 ### 1.2 資料表關聯圖
 
@@ -39,6 +42,9 @@ erDiagram
     IEPA00H ||--o{ IEPA02D1 : "pa_no"
     IEPASFH ||--o{ IEPA02D1 : "pa_type"
     IEPAMEH ||--|| IEPA00H : "權限控制"
+    IEPA00H ||--o{ IEPAA5D1 : "員工編號"
+    IEPA00H ||--o{ IEPABHH : "員工編號"
+    IEPA02D1 ||--o{ IEPA03D1 : "員工編號+年月"
     
     IEPA02H {
         numeric uid PK
@@ -72,6 +78,36 @@ erDiagram
         nvarchar pa_no UK
         nvarchar wa_nol
         nvarchar wa_noh
+    }
+    
+    IEPAA5D1 {
+        numeric uid PK
+        nvarchar pa_no FK
+        nvarchar pa_dates
+        nvarchar pa_datee
+        decimal pa_yhour
+        decimal pa_lhour
+        decimal pa_adjhour
+        nvarchar pa_yme
+    }
+    
+    IEPABHH {
+        numeric uid PK
+        nvarchar pa_no FK
+        nvarchar pa_ym
+        decimal pa_resta
+        decimal pa_restj
+    }
+    
+    IEPA03D1 {
+        numeric uid PK
+        nvarchar pa_no FK
+        nvarchar pa_ym
+        nvarchar pa_date
+        nvarchar pa_type
+        nvarchar pa_rest
+        decimal pa_hour
+        nvarchar pa_sure
     }
 ```
 
@@ -433,9 +469,179 @@ public class AttendanceDetail
 
 ---
 
-## 4. 輔助資料表說明
+## 4. 關聯資料表 UI-SQL 對應
 
-### 4.1 iepa02d4 (考勤日明細檔)
+### 4.1 iepaa5d1 (年度設定檔) - YearSetting Entity
+
+**資料表名稱**: `iemis.iepaa5d1`  
+**主鍵**: `uid` (IDENTITY)  
+**用途**: 儲存員工年度特休設定資料，用於計算特休可請假時數
+
+**C# Entity 設計**:
+```csharp
+[Table("iepaa5d1", Schema = "iemis")]
+public class YearSetting
+{
+    [Key]
+    [Column("uid", TypeName = "numeric(28,0)")]
+    public decimal Uid { get; set; }
+
+    [Required]
+    [Column("pa_no")]
+    [StringLength(8)]
+    public string EmployeeNo { get; set; } = string.Empty;
+
+    [Required]
+    [Column("pa_dates")]
+    [StringLength(10)]
+    public string StartDate { get; set; } = string.Empty; // 年度開始日期
+
+    [Required]
+    [Column("pa_datee")]
+    [StringLength(10)]
+    public string EndDate { get; set; } = string.Empty; // 年度結束日期
+
+    [Column("pa_yhour", TypeName = "decimal(24,4)")]
+    public decimal? YearHours { get; set; } // 年度時數
+
+    [Column("pa_lhour", TypeName = "decimal(24,4)")]
+    public decimal? LastYearRemainingHours { get; set; } // 去年剩餘時數
+
+    [Column("pa_adjhour", TypeName = "decimal(24,4)")]
+    public decimal? AdjustedHours { get; set; } // 調整時數
+
+    [Column("pa_yms")]
+    [StringLength(7)]
+    public string? CrossYearStartMonth { get; set; } // 跨年度開始日期 (YYYY/MM)
+
+    [Column("pa_yme")]
+    [StringLength(7)]
+    public string? CrossYearEndMonth { get; set; } // 跨年度結束日期/特休到期日 (YYYY/MM)
+
+    [ForeignKey("EmployeeNo")]
+    public virtual Employee? Employee { get; set; }
+}
+```
+
+**主要用途**:
+- 用於 `PAA5_E1` 函數計算特休可請假時數
+- 提供跨年度特休設定（`pa_yms`、`pa_yme`）
+- 儲存去年剩餘特休時數（`pa_lhour`）
+
+---
+
+### 4.2 iepabhh (人事異動年度檔) - EmployeeYearlyRecord Entity
+
+**資料表名稱**: `iemis.iepabhh`  
+**主鍵**: `uid` (IDENTITY)  
+**用途**: 儲存員工年度相關資料，包括剩餘補休時數和剩餘特休時數
+
+**C# Entity 設計**:
+```csharp
+[Table("iepabhh", Schema = "iemis")]
+public class EmployeeYearlyRecord
+{
+    [Key]
+    [Column("uid", TypeName = "numeric(28,0)")]
+    public decimal Uid { get; set; }
+
+    [Required]
+    [Column("pa_no")]
+    [StringLength(8)]
+    public string EmployeeNo { get; set; } = string.Empty;
+
+    [Required]
+    [Column("pa_ym")]
+    [StringLength(7)]
+    public string YearMonth { get; set; } = string.Empty; // 年月 (YYYY/MM)
+
+    [Column("pa_restj", TypeName = "decimal(24,4)")]
+    public decimal? RemainingRestHours { get; set; } // 剩餘補休時數
+
+    [Column("pa_resta", TypeName = "decimal(24,4)")]
+    public decimal? RemainingSpecialLeaveHours { get; set; } // 剩餘特休時數
+
+    [ForeignKey("EmployeeNo")]
+    public virtual Employee? Employee { get; set; }
+}
+```
+
+**主要用途**:
+- 儲存去年12月剩餘補休時數（`pa_restj`）
+- 儲存去年12月剩餘特休時數（`pa_resta`）
+- 用於計算當年度可請假時數
+
+---
+
+### 4.3 iepa03d1 (考勤統計檔) - AttendanceStatistics Entity
+
+**資料表名稱**: `iemis.iepa03d1`  
+**主鍵**: `uid` (IDENTITY)  
+**用途**: 統計各假別的使用情況，特別是補休的累積時數
+
+**C# Entity 設計**:
+```csharp
+[Table("iepa03d1", Schema = "iemis")]
+public class AttendanceStatistics
+{
+    [Key]
+    [Column("uid", TypeName = "numeric(28,0)")]
+    public decimal Uid { get; set; }
+
+    [Required]
+    [Column("pa_no")]
+    [StringLength(8)]
+    public string EmployeeNo { get; set; } = string.Empty;
+
+    [Required]
+    [Column("pa_ym")]
+    [StringLength(7)]
+    public string YearMonth { get; set; } = string.Empty; // 年月 (YYYY/MM)
+
+    [Required]
+    [Column("pa_date")]
+    [StringLength(10)]
+    public string Date { get; set; } = string.Empty; // 日期
+
+    [Column("pa_type")]
+    [StringLength(1)]
+    public string? LeaveType { get; set; } // 假別代碼
+
+    [Column("pa_rest")]
+    [StringLength(1)]
+    public string? RestFlag { get; set; } // 是否補休 (Y=是, S=特殊補休)
+
+    [Column("pa_hour", TypeName = "decimal(24,4)")]
+    public decimal? Hours { get; set; } // 時數
+
+    [Column("pa_amt2", TypeName = "decimal(24,4)")]
+    public decimal? Hours2 { get; set; } // 時數2 (備用)
+
+    [Column("pa_eat", TypeName = "decimal(24,4)")]
+    public decimal? EatHours { get; set; } // 用餐時間
+
+    [Column("pa_amt", TypeName = "decimal(24,4)")]
+    public decimal? Amount { get; set; } // 金額
+
+    [Required]
+    [Column("pa_sure")]
+    [StringLength(1)]
+    public string ConfirmStatus { get; set; } = string.Empty; // 確認狀態 (Y/N)
+
+    [ForeignKey("EmployeeNo")]
+    public virtual Employee? Employee { get; set; }
+}
+```
+
+**主要用途**:
+- 統計補休累積時數（`pa_rest='Y'` 或 `'S'` 且 `pa_sure='Y'`）
+- 用於計算剩餘補休時數
+
+---
+
+## 5. 輔助資料表說明
+
+### 5.1 iepa02d4 (考勤日明細檔)
 
 **用途**: 預存程序 `ie_sp_iepa02a` 和 `ie_sp_iepa02b` 使用，用於計算每日考勤明細
 
@@ -480,9 +686,56 @@ public class AttendanceDetail
 
 ---
 
-## 5. 關聯資料表 UI-SQL 對應
+## 5. 輔助資料表說明
 
-### 4.1 iepa00h (員工基本資料)
+### 5.1 iepa02d4 (考勤日明細檔)
+
+**用途**: 預存程序 `ie_sp_iepa02a` 和 `ie_sp_iepa02b` 使用，用於計算每日考勤明細
+
+**主要欄位**:
+- `pa_no`: 員工編號
+- `pa_date`: 日期
+- `pa_dates`: 開始日期 (原始請假開始日期)
+- `pa_time1`: 開始時間 (原始請假開始時間)
+- `pa_times`: 開始時間 (實際上班開始時間)
+- `pa_timee`: 結束時間 (實際上班結束時間)
+- `pa_type`: 假別代碼
+- `pa_day`: 天數 (0 或 1)
+- `pa_hour`: 時數
+- `pa_peno1`: 班別代碼
+- `pa_pehour`: 班別時數
+- `pa_wklist`: 工作單號
+- `pa_sure`: 確認狀態
+
+**用途說明**:
+- 預存程序會將請假資料拆解成每日明細
+- 用於計算實際請假天數和時數
+- 最終會彙總回 `iepa02d1`
+
+### 5.2 iepa02d5 (考勤異常檔)
+
+**用途**: 記錄考勤計算異常情況
+
+**主要欄位**:
+- `pa_no`: 員工編號
+- `pa_date`: 日期
+- `pa_times`: 時間
+- `pa_openo1`: 原始班別代碼
+- `pa_npeno1`: 新班別代碼
+- `pa_ohour`: 原始時數
+- `pa_nhour`: 新時數
+- `pa_desc`: 異常說明
+- `pa_wklist`: 工作單號
+
+**用途說明**:
+- 當上班時段或每日工時不相同時記錄
+- 用於提醒需要手工調整
+
+---
+
+## 6. 預存程序參數對應
+
+### 6.1 ie_sp_iepa02a (批次新增考勤)
 
 #### 主要欄位對應
 

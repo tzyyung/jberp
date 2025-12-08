@@ -598,15 +598,16 @@ iepa00h (員工)
 
 ### 8.3 資料表對應
 
-| VB6 資料表 | .NET Entity |
-|-----------|------------|
-| iepa02h | AttendanceHeader |
-| iepa02d1 | AttendanceDetail |
-| iepa03d1 | AttendanceStatistics |
-| iepabhh | EmployeeYearlyRecord |
-| iepaa5d1 | (尚未建立) |
-| iepasfh | LeaveType |
-| iepa00h | Employee |
+| VB6 資料表 | .NET Entity | 說明 |
+|-----------|------------|------|
+| iepa02h | AttendanceHeader | 考勤年度主檔 |
+| iepa02d1 | AttendanceDetail | 考勤明細檔 |
+| iepa03d1 | AttendanceStatistics | 考勤統計檔 |
+| iepabhh | EmployeeYearlyRecord | 人事異動年度檔（包含 pa_resta、pa_restj） |
+| iepaa5d1 | YearSetting | 年度設定檔（特休年度設定） |
+| iepasfh | LeaveType | 假別設定檔 |
+| iepa00h | Employee | 員工基本資料 |
+| iepameh | PermissionSetting | 權限設定檔 |
 
 ---
 
@@ -712,7 +713,11 @@ and substring(pa_dates,1,4)='...'
 
 ---
 
-**文檔版本**：1.2  
+**文檔版本**：1.3  
 **建立日期**：2024/12/29  
-**最後更新**：2024/12/29
+**最後更新**：2024年
+
+**更新記錄**：
+- v1.3 (2024): 更新 Entity 對應表，確認 YearSetting 已建立
+- v1.2 (2024/12/29): 初始版本
 
